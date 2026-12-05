@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>سيستم شحن العجمي الذكي - إدارة ومندوبين</title>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <!-- Firebase SDKs -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --primary: #0f172a;
+      --accent: #0284c7;
+      --success: #15803d;
+      --warn: #b45309;
+      --danger: #b91c1c;
+      --border: #e2e8f0;
+    }
+    * { box-sizing: border-box; font-family: Tahoma, Arial, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--primary); }
+    header {
+      background: var(--primary); color: #fff; padding: 14px 20px;
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
+    }
+    .tabs button {
+      background: rgba(255,255,255,0.14); color: #fff; border: none;
+      padding: 8px 14px; border-radius: 7px; cursor: pointer; font-weight: bold;
+    }
+    .tabs button.active { background: #fff; color: var(--primary); }
+    .container { max-width: 1320px; margin: 18px auto; padding: 0 14px; }
+    .stats {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 10px; margin-bottom: 16px;
+    }
+    .stat-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px;
+    }
+    .stat-card small { color: #64748b; display: block; margin-bottom: 5px; }
+    .stat-card strong { font-size: 19px; }
+    .panel {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+      padding: 16px; margin-bottom: 16px;
+    }
+    .row-controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
+    input, select, button {
+      padding: 8px 12px; border-radius: 7px; border: 1px solid #cbd5e1; font-size: 13px;
+    }
+    button { cursor: pointer; font-weight: bold; }
+    .btn-primary { background: var(--accent); color: #fff; border: none; }
+    .btn-success { background: var(--success); color: #fff; border: none; }
+    .btn-warn { background: var(--warn); color: #fff; border: none; }
+    .btn-danger { background: var(--danger); color: #fff; border: none; }
+    .btn-wa { background: #16a34a; color: #fff; border: none; text-decoration: none; display: inline-block; padding: 7px 11px; border-radius: 7px; font-size: 12px; }
+    .badge { padding: 3px 8px; border-radius: 10px; font-size: 11px; font-weight: bold; display: inline-block; }
+    .b-pending { background: #fef3c7; color: #92400e; }
+    .b-approval { background: #ffedd5; color: #9a3412; border: 1px solid #fb923c; }
+    .b-delivered { background: #dcfce7; color: #166534; }
+    .b-postponed { background: #fef9c3; color: #854d0e; }
+    .b-returned { background: #fee2e2; color: #991b1b; }
+    .b-noanswer { background: #e0e7ff; color: #3730a3; }
+    .order-card {
+      border: 1px solid var(--border); border-radius: 10px; padding: 14px;
+      margin-bottom: 12px; background: #f8fafc;
+    }
+    .order-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 8px; margin-bottom: 10px; font-size: 13px;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th, td { border: 1px solid var(--border); padding: 7px; text-align: right; }
+    th { background: #f1f5f9; }
+    .table-wrap { overflow-x: auto; }
+    .hidden { display: none; }
+    img.proof-thumb { width: 64px; height: 64px; object-fit: cover; border-radius: 6px; border: 1px solid #cbd5e1; }
+    .match-ok { color: #15803d; font-weight: bold; }
+    .match-warn { color: #b91c1c; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <header>
+    <div><strong>سيستم شحن العجمي — إدارة ومندوبين (عمولة ثابتة 25 ج)</strong></div>
+    <div class="tabs">
+      <button id="tabAdmin" class="active" onclick="switchView('admin')">لوحة المدير</button>
+      <button id="tabCourier" onclick="switchView('courier')">شاشة المندوب</button>
+    </div>
+  </header>
+
+  <div class="container">
+    <!-- إحصائيات عامة -->
+    <div class="stats">
+      <div class="stat-card"><small>إجمالي الأوردرات</small><strong id="stTotal">0</strong></div>
+      <div class="stat-card"><small>تم التوصيل</small><strong id="stDelivered">0</strong></div>
+      <div class="stat-card"><small>بانتظار موافقتك</small><strong id="stApproval">0</strong></div>
+      <div class="stat-card"><small>تأجيل / مرتجع / عدم رد</small><strong id="stIssues">0</strong></div>
+      <div class="stat-card"><small>إجمالي المحصّل</small><strong id="stCollected">0</strong></div>
+      <div class="stat-card"><small>إجمالي العمولات (×25 ج)</small><strong id="stCommission">0</strong></div>
+    </div>
+
+    <!-- واجهة المدير -->
+    <section id="adminView" class="panel">
+      <h3>إعدادات المدير ورفع شيتات الشركات</h3>
+      <div class="row-controls">
+        <label>رقم واتساب تسجيل المشاكل:
+          <input type="text" id="waSupportInput" placeholder="مثال: 2010xxxxxxxx" oninput="updateSupportPhone(this.value)" />
+        </label>
+        <label>رفع شيت إكسيل (أكتر من ملف/شركة):
+          <input type="file" id="excelFilesInput" accept=".xlsx,.xls,.csv" multiple />
+        </label>
+        <select id="filterZone" onchange="renderAll()">
+          <option value="">كل مناطق العجمي</option>
+          <option value="الكيلو 21">الكيلو 21</option>
+          <option value="أبو يوسف والحديد والصلب">أبو يوسف والحديد والصلب</option>
+          <option value="الهانوفيل">الهانوفيل</option>
+          <option value="البيطاش">البيطاش</option>
+          <option value="الدخيلة">الدخيلة</option>
+          <option value="وادي القمر والمكس">وادي القمر والمكس</option>
+          <option value="يحتاج مراجعة">يحتاج مراجعة</option>
+        </select>
+        <select id="filterCompany" onchange="renderAll()">
+          <option value="">كل شركات الشحن / المنتجات</option>
+        </select>
+        <button class="btn-success" onclick="exportFinalExcel()">تحميل شيت الإكسيل النهائي</button>
+        <button class="btn-danger" onclick="clearAllOrders()">تفريغ شيت اليوم</button>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>المكان / المنطقة</th>
+              <th>اسم العميل</th>
+              <th>السعر</th>
+              <th>رقم الفون</th>
+              <th>شركة المنتج / الشيت</th>
+              <th>اسم المنتج</th>
+              <th>المندوب</th>
+              <th>الحالة</th>
+              <th>موافقة المدير</th>
+              <th>صورة المنتج والوصل</th>
+              <th>مطابقة الصورة</th>
+              <th>عمولة (25 ج)</th>
+              <th>GPS</th>
+            </tr>
+          </thead>
+          <tbody id="adminTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- واجهة المندوب -->
+    <section id="courierView" class="panel hidden">
+      <h3>دخول المندوب ومتابعة الأوردرات</h3>
+      <div class="row-controls">
+        <label>اختر حساب المندوب:
+          <select id="courierAccountSelect" onchange="loginCourier()">
+            <option value="مندوب الكيلو 21">مندوب الكيلو 21</option>
+            <option value="مندوب أبو يوسف والحديد والصلب">مندوب أبو يوسف والحديد والصلب</option>
+            <option value="مندوب الهانوفيل">مندوب الهانوفيل</option>
+            <option value="مندوب البيطاش">مندوب البيطاش</option>
+            <option value="مندوب الدخيلة">مندوب الدخيلة</option>
+            <option value="مندوب وادي القمر والمكس">مندوب وادي القمر والمكس</option>
+          </select>
+        </label>
+        <label>كلمة المرور (الافتراضية 1234):
+          <input type="password" id="courierPassInput" value="1234" style="width:95px" onchange="loginCourier()" />
+        </label>
+        <button class="btn-primary" onclick="sendCourierLiveGPS()">إرسال موقعي الحالي (GPS)</button>
+        <span id="waActiveDisplay">رقم واتساب المشاكل: غير محدد</span>
+      </div>
+
+      <div id="courierOrdersContainer"></div>
+    </section>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. ضع بيانات مشروعك من Firebase هنا لتفعيل المزامنة اللحظية ورفع الصور
+    // =========================================================================
+    const FIREBASE_CONFIG = {
+      apiKey: "PUT_YOUR_API_KEY",
+      authDomain: "PUT_YOUR_PROJECT.firebaseapp.com",
+      databaseURL: "https://PUT_YOUR_PROJECT-default-rtdb.firebaseio.com",
+      projectId: "PUT_YOUR_PROJECT",
+      storageBucket: "PUT_YOUR_PROJECT.appspot.com",
+      messagingSenderId: "000000000000",
+      appId: "1:000000000000:web:000000000000"
+    };
+
+    const COMMISSION_PER_ORDER = 25;
+
+    const ZONES_COURIERS = {
+      "الكيلو 21": "مندوب الكيلو 21",
+      "أبو يوسف والحديد والصلب": "مندوب أبو يوسف والحديد والصلب",
+      "الهانوفيل": "مندوب الهانوفيل",
+      "البيطاش": "مندوب البيطاش",
+      "الدخيلة": "مندوب الدخيلة",
+      "وادي القمر والمكس": "مندوب وادي القمر والمكس",
+      "يحتاج مراجعة": "مندوب البيطاش"
+    };
+
+    const ZONE_KEYWORDS = [
+      { zone: "الكيلو 21", keys: ["21", "كيلو 21", "الكيلو 21", "عجمي 21"] },
+      { zone: "أبو يوسف والحديد والصلب", keys: ["ابو يوسف", "أبو يوسف", "حديد و صلب", "الحديد والصلب", "حديد والصلب", "ابويوسف"] },
+      { zone: "الهانوفيل", keys: ["هانوفيل", "الهانوفيل", "هانوفيل قبلي", "هانوفيل بحري"] },
+      { zone: "البيطاش", keys: ["بيطاش", "البيطاش", "شهر العسل", "الكتريك"] },
+      { zone: "الدخيلة", keys: ["دخيله", "الدخيلة", "الدخيله"] },
+      { zone: "وادي القمر والمكس", keys: ["وادي القمر", "وادى القمر", "المكس", "مكس"] }
+    ];
+
+    let db = null;
+    let storage = null;
+    let cloudEnabled = false;
+
+    try {
+      if (!FIREBASE_CONFIG.apiKey.startsWith("PUT_YOUR")) {
+        firebase.initializeApp(FIREBASE_CONFIG);
+        db = firebase.database();
+        storage = firebase.storage();
+        cloudEnabled = true;
+      }
+    } catch (err) {
+      console.warn("Firebase offline fallback active:", err);
+    }
+
+    let state = {
+      supportPhone: localStorage.getItem("agami_wa_phone") || "",
+      orders: JSON.parse(localStorage.getItem("agami_orders_v2") || "[]"),
+      courierGPS: JSON.parse(localStorage.getItem("agami_gps_v2") || "{}")
+    };
+
+    document.getElementById("waSupportInput").value = state.supportPhone;
+
+    if (cloudEnabled) {
+      db.ref("agamiSystem").on("value", snap => {
+        const val = snap.val();
+        if (val) {
+          state.supportPhone = val.supportPhone || "";
+          state.orders = val.orders ? Object.values(val.orders) : [];
+          state.courierGPS = val.courierGPS || {};
+          document.getElementById("waSupportInput").value = state.supportPhone;
+          localStorage.setItem("agami_wa_phone", state.supportPhone);
+          localStorage.setItem("agami_orders_v2", JSON.stringify(state.orders));
+          populateCompanyFilter();
+          renderAll();
+        }
+      });
+    }
+
+    function persistState() {
+      localStorage.setItem("agami_wa_phone", state.supportPhone);
+      localStorage.setItem("agami_orders_v2", JSON.stringify(state.orders));
+      localStorage.setItem("agami_gps_v2", JSON.stringify(state.courierGPS));
+
+      if (cloudEnabled) {
+        const ordersMap = {};
+        state.orders.forEach(o => { ordersMap[o.id] = o; });
+        db.ref("agamiSystem").set({
+          supportPhone: state.supportPhone,
+          orders: ordersMap,
+          courierGPS: state.courierGPS
+        });
+      }
+    }
+
+    function updateSupportPhone(phone) {
+      state.supportPhone = phone.replace(/[^\d]/g, "");
+      persistState();
+      renderAll();
+    }
+
+    function detectZone(placeText) {
+      const normalized = (placeText || "").toString().trim();
+      for (const item of ZONE_KEYWORDS) {
+        if (item.keys.some(k => normalized.includes(k))) {
+          return item.zone;
+        }
+      }
+      return "يحتاج مراجعة";
+    }
+
+    function switchView(view) {
+      document.getElementById("adminView").classList.toggle("hidden", view !== "admin");
+      document.getElementById("courierView").classList.toggle("hidden", view !== "courier");
+      document.getElementById("tabAdmin").classList.toggle("active", view === "admin");
+      document.getElementById("tabCourier").classList.toggle("active", view === "courier");
+      renderAll();
+    }
+
+    function loginCourier() {
+      const pass = document.getElementById("courierPassInput").value;
+      if (pass !== "1234") {
+        document.getElementById("courierOrdersContainer").innerHTML =
+          '<p class="match-warn">كلمة مرور المندوب غير صحيحة (الافتراضية: 1234)</p>';
+        return;
+      }
+      renderAll();
+    }
+
+    document.getElementById("excelFilesInput").addEventListener("change", function(e) {
+      const files = Array.from(e.target.files || []);
+      if (!files.length) return;
+
+      files.forEach(file => {
+        const defaultCompany = file.name.replace(/\.(xlsx|xls|csv)$/i, "");
+        const reader = new FileReader();
+        reader.onload = function(evt) {
+          const data = new Uint8Array(evt.target.result);
+          const workbook = XLSX.read(data, { type: "array" });
+          const sheet = workbook.Sheets[workbook.SheetNames[0]];
+          const rows = XLSX.utils.sheet_to_json(sheet);
+
+          const parsedOrders = rows.map((r, idx) => {
+            const place = r["المكان"] || r["المنطقة"] || r["العنوان"] || "";
+            const zone = detectZone(place);
+            return {
+              id: "ord_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7) + "_" + idx,
+              place: place || zone,
+              zone: zone,
+              customer: r["اسم العميل"] || r["العميل"] || "",
+              price: Number(r["السعر"] || r["المبلغ المطلوب تحصيله"] || r["المبلغ"] || 0),
+              phone: r["رقم الفون"] || r["رقم التليفون"] || r["التليفون"] || "",
+              company: r["اسم شركه المنتج"] || r["اسم شركة المنتج"] || r["اسم المكتب او الراسل"] || defaultCompany,
+              product: r["اسم المنتج"] || r["المنتج"] || "منتج",
+              courier: ZONES_COURIERS[zone],
+              status: "قيد التوصيل",
+              adminApproved: true,
+              proofImage: "",
+              matchResult: "لم يتم التصوير",
+              gps: ""
+            };
+          });
+
+          state.orders = state.orders.concat(parsedOrders);
+          persistState();
+          populateCompanyFilter();
+          renderAll();
+        };
+        reader.readAsArrayBuffer(file);
+      });
+    });
+
+    function populateCompanyFilter() {
+      const companies = [...new Set(state.orders.map(o => o.company).filter(Boolean))];
+      const sel = document.getElementById("filterCompany");
+      const current = sel.value;
+      sel.innerHTML = '<option value="">كل شركات الشحن / المنتجات</option>' +
+        companies.map(c => `<option value="${c}">${c}</option>`).join("");
+      sel.value = current;
+    }
+
+    function attachGPS(orderObj) {
+      if (!navigator.geolocation) return;
+      navigator.geolocation.getCurrentPosition(pos => {
+        const coords = `${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`;
+        orderObj.gps = coords;
+        state.courierGPS[orderObj.courier] = coords;
+        persistState();
+        renderAll();
+      });
+    }
+
+    function sendCourierLiveGPS() {
+      const courier = document.getElementById("courierAccountSelect").value;
+      if (!navigator.geolocation) return alert("المتصفح لا يدعم GPS");
+      navigator.geolocation.getCurrentPosition(pos => {
+        const coords = `${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`;
+        state.courierGPS[courier] = coords;
+        state.orders.forEach(o => { if (o.courier === courier) o.gps = coords; });
+        persistState();
+        alert("تم إرسال موقعك الحالي: " + coords);
+        renderAll();
+      }, () => alert("يرجى تفعيل صلاحية الموقع GPS في كروم"));
+    }
+
+    async function verifyImageAgainstOrder(file, order) {
+      return new Promise(resolve => {
+        const reader = new FileReader();
+        reader.onload = async function(evt) {
+          const imgBase64 = evt.target.result;
+          order.proofImage = imgBase64;
+          order.matchResult = "جاري مقارنة المنتج والوصل...";
+          persistState();
+          renderAll();
+
+          try {
+            const { data } = await Tesseract.recognize(imgBase64, "ara+eng");
+            const extracted = (data.text || "").toLowerCase();
+            const prodText = (order.product || "").toLowerCase().trim();
+            const custText = (order.customer || "").toLowerCase().trim();
+            const priceText = String(order.price || "");
+
+            const hasProduct = prodText && extracted.includes(prodText.slice(0, Math.min(4, prodText.length)));
+            const hasPrice = priceText && extracted.includes(priceText);
+            const hasCustomer = custText && extracted.includes(custText.split(" ")[0]);
+
+            if (hasProduct || hasPrice || hasCustomer) {
+              order.matchResult = "متطابق مع المنتج/الوصل ✅";
+            } else {
+              order.matchResult = "تنبيه: راجع اختلاف تفاصيل الصورة ⚠️";
+            }
+          } catch (e) {
+            order.matchResult = "تم رفع الصورة (راجع يدوياً)";
+          }
+
+          persistState();
+          renderAll();
+          resolve(imgBase64);
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function courierUpdateOrder(orderId, actionStatus, fileInputEl) {
+      const order = state.orders.find(o => o.id === orderId);
+      if (!order) return;
+
+      const file = fileInputEl && fileInputEl.files && fileInputEl.files[0];
+      if (!file) {
+        alert("يجب تصوير/رفع صورة المنتج والوصل أولاً لتحديث الحالة");
+        return;
+      }
+
+      await verifyImageAgainstOrder(file, order);
+      attachGPS(order);
+
+      if (actionStatus === "تم التوصيل") {
+        order.status = "تم التوصيل";
+        order.adminApproved = true;
+      } else {
+        order.status = actionStatus; // مؤجل / مرتجع / عدم رد
+        order.adminApproved = false; // ينتظر موافقة المدير قبل التحرك
+      }
+
+      persistState();
+      renderAll();
+    }
+
+    function approveOrderMove(orderId) {
+      const order = state.orders.find(o => o.id === orderId);
+      if (!order) return;
+      order.adminApproved = true;
+      persistState();
+      renderAll();
+    }
+
+    function buildWhatsAppLink(order) {
+      const phone = (state.supportPhone || "").replace(/[^\d]/g, "");
+      const msg = encodeURIComponent(
+        `مشكلة شحنة (${order.status}):\n` +
+        `المندوب: ${order.courier}\n` +
+        `العميل: ${order.customer} (${order.phone})\n` +
+        `المكان: ${order.place}\n` +
+        `المنتج: ${order.product} - السعر: ${order.price}\n` +
+        `شركة الشحن: ${order.company}\n` +
+        `يرجى إعطاء الموافقة للتحرك.`
+      );
+      return phone ? `https://wa.me/${phone}?text=${msg}` : "#";
+    }
+
+    function getStatusBadge(order) {
+      if (order.status === "تم التوصيل") return '<span class="badge b-delivered">تم التوصيل</span>';
+      if (!order.adminApproved && ["مؤجل", "مرتجع", "عدم رد"].includes(order.status)) {
+        return `<span class="badge b-approval">${order.status} — بانتظار موافقة المدير ⏳</span>`;
+      }
+      if (order.status === "مؤجل") return '<span class="badge b-postponed">مؤجل (مسموح بالتحرك ✅)</span>';
+      if (order.status === "مرتجع") return '<span class="badge b-returned">مرتجع (مسموح بالتحرك ✅)</span>';
+      if (order.status === "عدم رد") return '<span class="badge b-noanswer">عدم رد (مسموح بالتحرك ✅)</span>';
+      return '<span class="badge b-pending">قيد التوصيل</span>';
+    }
+
+    function renderAll() {
+      const fZone = document.getElementById("filterZone").value;
+      const fComp = document.getElementById("filterCompany").value;
+
+      const filtered = state.orders.filter(o =>
+        (!fZone || o.zone === fZone) &&
+        (!fComp || o.company === fComp)
+      );
+
+      const delivered = filtered.filter(o => o.status === "تم التوصيل");
+      const waitingApproval = filtered.filter(o => !o.adminApproved && ["مؤجل", "مرتجع", "عدم رد"].includes(o.status));
+      const issues = filtered.filter(o => ["مؤجل", "مرتجع", "عدم رد"].includes(o.status));
+      const collected = delivered.reduce((s, o) => s + Number(o.price || 0), 0);
+      const commissions = delivered.length * COMMISSION_PER_ORDER;
+
+      document.getElementById("stTotal").textContent = filtered.length;
+      document.getElementById("stDelivered").textContent = delivered.length;
+      document.getElementById("stApproval").textContent = waitingApproval.length;
+      document.getElementById("stIssues").textContent = issues.length;
+      document.getElementById("stCollected").textContent = collected.toLocaleString();
+      document.getElementById("stCommission").textContent = commissions.toLocaleString();
+
+      // جدول المدير
+      const tbody = document.getElementById("adminTableBody");
+      tbody.innerHTML = filtered.map((o, idx) => {
+        const comm = o.status === "تم التوصيل" ? COMMISSION_PER_ORDER : 0;
+        const imgHtml = o.proofImage ? `<img class="proof-thumb" src="${o.proofImage}" alt="proof" />` : "-";
+        const matchClass = o.matchResult.includes("متطابق") ? "match-ok" : (o.matchResult.includes("تنبيه") ? "match-warn" : "");
+        const approveBtn = (!o.adminApproved && ["مؤجل", "مرتجع", "عدم رد"].includes(o.status))
+          ? `<button class="btn-success" onclick="approveOrderMove('${o.id}')">أوكيه / موافقة</button>`
+          : "—";
+        const gpsHtml = o.gps
+          ? `<a href="https://maps.google.com/?q=${encodeURIComponent(o.gps)}" target="_blank">خريطة</a>`
+          : "-";
+
+        return `
+          <tr>
+            <td>${idx + 1}</td>
+            <td><strong>${o.zone}</strong><br/><small>${o.place}</small></td>
+            <td>${o.customer}</td>
+            <td>${o.price}</td>
+            <td>${o.phone}</td>
+            <td>${o.company}</td>
+            <td>${o.product}</td>
+            <td>${o.courier}</td>
+            <td>${getStatusBadge(o)}</td>
+            <td>${approveBtn}</td>
+            <td>${imgHtml}</td>
+            <td class="${matchClass}">${o.matchResult}</td>
+            <td>${comm} ج</td>
+            <td>${gpsHtml}</td>
+          </tr>
+        `;
+      }).join("");
+
+      // شاشة المندوب
+      document.getElementById("waActiveDisplay").textContent = state.supportPhone
+        ? `رقم واتساب المشاكل: ${state.supportPhone}`
+        : "تنبيه: المدير لم يحدد رقم واتساب المشاكل بعد";
+
+      const activeCourier = document.getElementById("courierAccountSelect").value;
+      const myOrders = state.orders.filter(o => o.courier === activeCourier);
+      const container = document.getElementById("courierOrdersContainer");
+
+      if (!myOrders.length) {
+        container.innerHTML = "<p>لا توجد أوردرات مسندة لهذا الحساب حالياً.</p>";
+        return;
+      }
+
+      container.innerHTML = myOrders.map((o, i) => {
+        const isIssue = ["مؤجل", "مرتجع", "عدم رد"].includes(o.status);
+        const waBtn = isIssue
+          ? `<a class="btn-wa" target="_blank" href="${buildWhatsAppLink(o)}">إرسال واتساب للمشكلة</a>`
+          : "";
+        const moveStatusText = isIssue
+          ? (o.adminApproved
+              ? '<span class="match-ok">تمت موافقة المدير — يمكنك التحرك ✅</span>'
+              : '<span class="match-warn">في انتظار موافقة المدير للتحرك ⏳</span>')
+          : "";
+
+        return `
+          <div class="order-card">
+            <div class="order-grid">
+              <div><strong>أوردر #${i + 1}</strong> — ${getStatusBadge(o)}</div>
+              <div><strong>المكان:</strong> ${o.place} (${o.zone})</div>
+              <div><strong>العميل:</strong> ${o.customer}</div>
+              <div><strong>السعر:</strong> ${o.price} ج</div>
+              <div><strong>رقم الفون:</strong> ${o.phone}</div>
+              <div><strong>شركة المنتج:</strong> ${o.company}</div>
+              <div><strong>اسم المنتج:</strong> ${o.product}</div>
+              <div><strong>نسبتك:</strong> ${COMMISSION_PER_ORDER} ج</div>
+            </div>
+            <div class="row-controls">
+              <label>تصوير / رفع المنتج والوصل:
+                <input type="file" id="proof_${o.id}" accept="image/*" capture="environment" />
+              </label>
+              <button class="btn-success" onclick="courierUpdateOrder('${o.id}', 'تم التوصيل', document.getElementById('proof_${o.id}'))">تم التوصيل</button>
+              <button class="btn-warn" onclick="courierUpdateOrder('${o.id}', 'مؤجل', document.getElementById('proof_${o.id}'))">مؤجل</button>
+              <button class="btn-danger" onclick="courierUpdateOrder('${o.id}', 'مرتجع', document.getElementById('proof_${o.id}'))">مرتجع</button>
+              <button class="btn-primary" onclick="courierUpdateOrder('${o.id}', 'عدم رد', document.getElementById('proof_${o.id}'))">عدم رد</button>
+              ${waBtn}
+            </div>
+            <div>${moveStatusText}</div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function exportFinalExcel() {
+      const rows = state.orders.map((o, idx) => ({
+        "م": idx + 1,
+        "المنطقة": o.zone,
+        "المكان": o.place,
+        "اسم العميل": o.customer,
+        "السعر": o.price,
+        "رقم الفون": o.phone,
+        "اسم شركة المنتج": o.company,
+        "اسم المنتج": o.product,
+        "المندوب": o.courier,
+        "الحالة": o.status,
+        "موافقة المدير": o.adminApproved ? "نعم" : "لا",
+        "مطابقة الصورة": o.matchResult,
+        "عمولة المندوب (ج)": o.status === "تم التوصيل" ? COMMISSION_PER_ORDER : 0,
+        "إحداثيات GPS": o.gps || ""
+      }));
+
+      const ws = XLSX.utils.json_to_sheet(rows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "تقرير العجمي النهائي");
+      XLSX.writeFile(wb, `تقرير_الشحن_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    }
+
+    function clearAllOrders() {
+      if (!confirm("هل أنت متأكد من مسح أوردرات اليوم؟")) return;
+      state.orders = [];
+      persistState();
+      renderAll();
+    }
+
+    populateCompanyFilter();
+    renderAll();
+  </script>
+</body>
+</html>
